@@ -13,6 +13,7 @@ app.use(express.json());
 app.get("/", (req, res) => {
     res.send("Server is running!");
 });
+app.get("/api/test", (req, res) => res.json({ message: "Frontend და Backend დაკავშირებულია!" }));
 
 const PORT = process.env.PORT || 5000;
 
