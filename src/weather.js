@@ -91,7 +91,8 @@ export function normalizeMet(payload, now) {
   }
 }
 
-export function createWeather(request = fetch) {
+const maxCacheAge = 60 * 60 * 1000
+export function createWeather(request = fetch, clock = Date.now) {
   const cache = new Map(),
     pending = new Map()
   async function load(city) {
@@ -129,16 +130,36 @@ export function createWeather(request = fetch) {
           continue
         }
         const raw = await response.json()
-        const now = Date.now()
+        const now = clock()
         const value = {
           ...schema.parse(source === 'met.no' ? normalizeMet(raw, now) : raw),
           source,
         }
         const expires = Date.parse(response.headers.get('expires')) || 0
-        cache.set(city, { value, until: Math.max(now + 900000, expires) })
+        if (value.daily.time[0] !== localDate.format(now))
+          throw Error('wrong day')
+        cache.set(city, {
+          value,
+          fetchedAt: now,
+          until: Math.max(now + 900000, expires),
+        })
         return value
       } catch (e) {
         console.warn('weather', city, source, e.cause?.code || e.name)
+      }
+    }
+    // A brief outage should not discard a recent result for the same Georgian day.
+    const last = cache.get(city)
+    const now = clock()
+    if (
+      last &&
+      now - last.fetchedAt < maxCacheAge &&
+      last.value.daily.time[0] === localDate.format(now)
+    ) {
+      return {
+        ...last.value,
+        stale: true,
+        fetchedAt: new Date(last.fetchedAt).toISOString(),
       }
     }
     fail(503, 'ამინდის მონაცემები დროებით მიუწვდომელია.')
@@ -152,8 +173,8 @@ export function createWeather(request = fetch) {
       .parse(id)
     const hit = cache.get(city)
     if (
-      hit?.until > Date.now() &&
-      hit.value.daily.time[0] === localDate.format(Date.now())
+      hit?.until > clock() &&
+      hit.value.daily.time[0] === localDate.format(clock())
     )
       return hit.value
     if (!pending.has(city))

@@ -58,3 +58,31 @@ test('Reject missing data and recover on retry', async () => {
   assert.equal((await load(0)).source, 'open-meteo')
   await assert.rejects(load(10))
 })
+test('both providers down: only return recent same-day data for the requested region', async () => {
+  const initial = Date.parse('2026-12-28T12:00:00Z')
+  let now = initial
+  let down = false
+  const load = createWeather(
+    async () =>
+      down
+        ? new Response(null, { status: 503 })
+        : Response.json(normalizeMet(metData(now), now)),
+    () => now,
+  )
+  const first = await load(0)
+  down = true
+  now += 16 * 60000
+  const recent = await load(0)
+  assert.equal(recent.stale, true)
+  assert.equal(recent.fetchedAt, new Date(initial).toISOString())
+  assert.deepEqual(recent.daily, first.daily)
+  await assert.rejects(load(1), { status: 503 })
+  now = initial + 3600000
+  await assert.rejects(load(0), { status: 503 })
+  down = false
+  now = Date.parse('2026-12-28T19:55:00Z')
+  assert.equal((await load(0)).stale, undefined)
+  down = true
+  now += 6 * 60000
+  await assert.rejects(load(0), { status: 503 })
+})
