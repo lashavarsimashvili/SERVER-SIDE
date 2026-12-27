@@ -46,16 +46,23 @@ services.get('/weather/:city', async (req, res) => {
   }
 })
 services.post('/assistant', secure, limit(8), async (req, res) => {
-  const { message, photo, history } = z
+  const input = z
     .object({
       message: txt(1500),
       photo: z.string().optional(),
       history: z
-        .array(z.object({ mine: z.boolean(), text: txt(3000) }))
+        .array(z.object({ mine: z.boolean().default(false), text: txt(3000) }))
         .max(6)
         .default([]),
     })
-    .parse(req.body)
+    .safeParse(req.body)
+  if (!input.success) {
+    const field = input.error.issues[0].path[0]
+    if (field === 'history') fail(400, 'ჩატის ისტორია ვერ წავიკითხე. განაახლე გვერდი და სცადე თავიდან.')
+    if (field === 'photo') fail(400, 'ფოტოს ფორმატი არასწორია. სცადე სხვა ფოტო.')
+    fail(400, 'შეკითხვა უნდა შეიცავდეს 1-დან 1500-მდე სიმბოლოს.')
+  }
+  const { message, photo, history } = input.data
   const apiKey = process.env.GEMINI_API_KEY
   if (!apiKey) fail(503, 'AI ასისტენტი ჯერ არ არის ჩართული.')
   const parts = [{ text: message }]

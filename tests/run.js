@@ -146,6 +146,18 @@ try {
     ).status,
     503,
   )
+  // No key in tests. A valid request reaches the configuration check (503).
+  for (const reply of [{ text: 'First reply' }, { mine: false, text: 'First reply' }]) {
+    const followUp = await fetch(base + '/assistant', {
+      headers,
+      method: 'POST',
+      body: JSON.stringify({
+        message: 'Second question',
+        history: [{ mine: true, text: 'First question' }, reply],
+      }),
+    })
+    assert.equal(followUp.status, 503)
+  }
   console.log('Admin, blocking, image and AI configuration tests OK')
 } finally {
   server.close()
