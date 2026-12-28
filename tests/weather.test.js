@@ -48,6 +48,31 @@ test('Upstream failure falls back once and caches Kakheti', async () => {
   await load(0)
   assert.equal(calls, 2)
 })
+test('429 skips the rate-limited provider for other regions until Retry-After', async () => {
+  let now = Date.parse('2026-12-28T12:00:00Z')
+  let attempts = 0
+  const load = createWeather(
+    async (url) => {
+      if (url.includes('open-meteo')) {
+        if (++attempts === 1)
+          return new Response(null, {
+            status: 429,
+            headers: { 'Retry-After': '60' },
+          })
+        return Response.json(normalizeMet(metData(now), now))
+      }
+      return Response.json(metData(now))
+    },
+    () => now,
+  )
+  assert.equal((await load(0)).source, 'met.no')
+  now += 59000
+  assert.equal((await load(1)).source, 'met.no')
+  assert.equal(attempts, 1)
+  now += 1000
+  assert.equal((await load(2)).source, 'open-meteo')
+  assert.equal(attempts, 2)
+})
 test('Reject missing data and recover on retry', async () => {
   let valid = false
   const load = createWeather(async () =>

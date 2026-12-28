@@ -92,9 +92,18 @@ export function normalizeMet(payload, now) {
 }
 
 const maxCacheAge = 60 * 60 * 1000
+function retryTime(header, now) {
+  const until = /^\d+$/.test(header)
+    ? now + Number(header) * 1000
+    : Date.parse(header)
+  return Number.isFinite(until) && until > now ? until : now + 5 * 60000
+}
+
 export function createWeather(request = fetch, clock = Date.now) {
   const cache = new Map(),
     pending = new Map()
+  // All regions share this server's upstream rate limits.
+  const retryAfter = new Map()
   async function load(city) {
     const [latitude, longitude] = cities[city]
     const params = new URLSearchParams({
@@ -117,6 +126,7 @@ export function createWeather(request = fetch, clock = Date.now) {
       ],
     ]
     for (const [source, url] of urls) {
+      if (retryAfter.get(source) > clock()) continue
       try {
         const response = await request(url, {
           headers: {
@@ -126,6 +136,10 @@ export function createWeather(request = fetch, clock = Date.now) {
           signal: AbortSignal.timeout(4000),
         })
         if (!response.ok) {
+          if (response.status === 429) {
+            const until = retryTime(response.headers.get('retry-after'), clock())
+            retryAfter.set(source, Math.max(retryAfter.get(source) || 0, until))
+          }
           console.warn('weather', city, source, 'HTTP', response.status)
           continue
         }
