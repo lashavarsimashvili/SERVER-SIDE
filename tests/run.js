@@ -1,6 +1,7 @@
 ﻿import { seed } from '../src/catalog.js'
 import data from '../src/guide.json' with { type: 'json' }
 import newman from 'newman'
+import { checkAiUsage } from './aiUsage.js'
 import { MongoMemoryServer } from 'mongodb-memory-server-core'
 import { randomBytes } from 'node:crypto'
 import mongoose from 'mongoose'
@@ -159,6 +160,7 @@ try {
     assert.equal(followUp.status, 503)
   }
   console.log('Admin, blocking, image and AI configuration tests OK')
+  await checkAiUsage(base, headers, photo, users[0].id)
 } finally {
   server.close()
   await mongoose.disconnect()
