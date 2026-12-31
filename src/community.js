@@ -2,6 +2,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { Question, Listing, present } from './models.js'
 import { optionalViewer, secure } from './auth.js'
+import { recordNotice, removeNotices, syncBest } from './notifications.js'
 import { txt, region, fail, picture, limit } from './shared.js'
 const common = z.object({
   title: txt(105),
@@ -95,7 +96,8 @@ for (const [path, Model] of Object.entries({
     res.json(present(found(d), req.user))
   })
   community.delete(route + '/:id', secure, async (req, res) => {
-    found(await Model.findOneAndDelete(owned(req)))
+    const deleted = found(await Model.findOneAndDelete(owned(req)))
+    if (Model === Question) await removeNotices(deleted._id)
     res.sendStatus(204)
   })
 }
@@ -104,23 +106,25 @@ community.post('/questions/:id/replies', secure, write, async (req, res) => {
   const d = await Question.findOneAndUpdate(
     { _id: req.params.id, 'replies.499': { $exists: false } },
     { $push: { replies: { owner: req.user.id, text } } },
+    { returnDocument: 'after', projection: { owner: 1, replies: { $slice: -1 } } },
   )
   if (!d) fail(409, 'კითხვა დახურულია ან წაშლილია.')
+  await recordNotice('reply', d, req.user._id, d.replies[0])
   res.sendStatus(201)
 })
 community.delete('/questions/:id/replies/:reply', secure, async (req, res) => {
-  const d = await Question.updateOne(
-    { _id: req.params.id },
-    {
-      $pull: {
-        replies: {
-          _id: req.params.reply,
-          ...(req.user.role === 'admin' ? {} : { owner: req.user.id }),
-        },
-      },
-    },
+  const match = {
+    _id: req.params.reply,
+    ...(req.user.role === 'admin' ? {} : { owner: req.user.id }),
+  }
+  const d = await Question.findOneAndUpdate(
+    { _id: req.params.id, replies: { $elemMatch: match } },
+    { $pull: { replies: match } },
+    { returnDocument: 'after', projection: { replies: 1 } },
   )
-  if (!d.modifiedCount) fail(404, 'პასუხი მიუწვდომელია.')
+  if (!d) fail(404, 'პასუხი მიუწვდომელია.')
+  await removeNotices(d._id, req.params.reply)
+  await syncBest(d, req.user._id)
   res.sendStatus(204)
 })
 community.put('/questions/:id/replies/:reply/like', secure, write, async (req, res) => {
@@ -132,7 +136,10 @@ community.put('/questions/:id/replies/:reply/like', secure, write, async (req, r
     { returnDocument: 'after', projection: { replies: 1 } },
   )
   if (!question) fail(404, 'პასუხი მიუწვდომელია.')
-  res.json({ liked, likes: question.replies.id(req.params.reply).likes.length })
+  const reply = question.replies.id(req.params.reply)
+  await recordNotice('replyLike', question, req.user._id, reply, liked)
+  await syncBest(question, req.user._id)
+  res.json({ liked, likes: reply.likes.length })
 })
 community.put('/questions/:id/like', secure, async (req, res) => {
   const id = req.user._id
@@ -154,5 +161,7 @@ community.put('/questions/:id/like', secure, async (req, res) => {
     { updatePipeline: true, returnDocument: 'after' },
   )
   if (!d) fail(404, 'კითხვა ვერ მოიძებნა.')
-  res.json({ liked: d.likes.includes(id), likes: d.likes.length })
+  const liked = d.likes.includes(id)
+  await recordNotice('questionLike', d, id, null, liked)
+  res.json({ liked, likes: d.likes.length })
 })

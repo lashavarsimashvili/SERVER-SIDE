@@ -87,6 +87,7 @@ export function present(d, viewer) {
     : {
         ...common,
         likes: d.likes.length,
+        liked: !!viewer && d.likes.includes(viewer._id),
         // Stable sort keeps the original posting order for tied replies.
         replies: d.replies
           .map((r) => ({

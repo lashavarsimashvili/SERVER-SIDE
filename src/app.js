@@ -6,6 +6,7 @@ import { ZodError } from 'zod'
 import { limit } from './shared.js'
 import { auth } from './auth.js'
 import { community } from './community.js'
+import { notifications } from './notifications.js'
 import { services } from './services.js'
 export function buildApp() {
   const app = express()
@@ -25,6 +26,7 @@ export function buildApp() {
     express.json({ limit: '5mb' }),
     auth,
     community,
+    notifications,
     services,
     catalog,
   )

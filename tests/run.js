@@ -134,11 +134,11 @@ try {
   })
   assert.equal(question.status, 201)
   const { id, photo: path } = await question.json()
-  await checkReplyLikes(base, id, headers)
   assert.equal(
     (await fetch(base + path.slice(4))).headers.get('content-type'),
     'image/webp',
   )
+  await checkReplyLikes(base, id, headers)
   assert.equal(
     (
       await fetch(base + '/assistant', {
