@@ -22,21 +22,30 @@ function session(res, u) {
   })
   res.json({ token, user: account(u) })
 }
-export async function secure(req, res, next) {
+async function sessionUser(req, required) {
+  const token = req.get('authorization')?.replace(/^Bearer /, '')
+  if (!token && !required) return null
   let claims
   try {
-    claims = jwt.verify(
-      req.get('authorization')?.replace(/^Bearer /, ''),
-      process.env.JWT_SECRET,
-      { algorithms: ['HS256'] },
-    )
+    claims = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] })
   } catch {
+    if (!required) return null
     fail(401, 'გაიარე ავტორიზაცია.')
   }
   const u = await User.findById(claims.sub)
-  if (!u || u.blocked || u.version !== claims.v)
+  if (!u || u.blocked || u.version !== claims.v) {
+    if (!required) return null
     fail(401, 'სესია დასრულდა. ხელახლა შედი.')
-  req.user = u
+  }
+  return u
+}
+export async function secure(req, res, next) {
+  req.user = await sessionUser(req, true)
+  next()
+}
+export async function optionalViewer(req, res, next) {
+  res.vary('Authorization').set('Cache-Control', 'private, no-store')
+  req.user = await sessionUser(req, false)
   next()
 }
 export function admin(req, res, next) {

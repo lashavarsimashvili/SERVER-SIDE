@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import { Question, Listing, present } from './models.js'
-import { secure } from './auth.js'
+import { optionalViewer, secure } from './auth.js'
 import { txt, region, fail, picture, limit } from './shared.js'
 const common = z.object({
   title: txt(105),
@@ -30,6 +30,7 @@ for (const [path, Model] of Object.entries({
   listings: Listing,
 })) {
   const route = '/' + path
+  const readers = Model === Question ? [optionalViewer] : []
   const load = (q) =>
     Model === Question
       ? q.populate('owner', 'name').populate('replies.owner', 'name')
@@ -50,7 +51,7 @@ for (const [path, Model] of Object.entries({
     if (!d) fail(404, 'ჩანაწერი მიუწვდომელია.')
     return d
   }
-  community.get(route, async (req, res) => {
+  community.get(route, ...readers, async (req, res) => {
     const page = z.coerce
       .number()
       .int()
@@ -63,7 +64,10 @@ for (const [path, Model] of Object.entries({
         .skip((page - 1) * 30)
         .limit(31),
     )
-    res.json({ items: list.slice(0, 30).map(present), more: list.length > 30 })
+    res.json({
+      items: list.slice(0, 30).map((d) => present(d, req.user)),
+      more: list.length > 30,
+    })
   })
   community.get(route + '/:id/image', async (req, res) => {
     const d = await Model.findById(req.params.id).select('+photo')
@@ -73,12 +77,12 @@ for (const [path, Model] of Object.entries({
       .type('webp')
       .send(d.photo)
   })
-  community.get(route + '/:id', async (req, res) =>
-    res.json(present(found(await load(Model.findById(req.params.id))))),
+  community.get(route + '/:id', ...readers, async (req, res) =>
+    res.json(present(found(await load(Model.findById(req.params.id))), req.user)),
   )
   community.post(route, secure, write, async (req, res) => {
     const d = await Model.create({ ...(await fields(req)), owner: req.user.id })
-    res.status(201).json(present(await load(Model.findById(d.id))))
+    res.status(201).json(present(await load(Model.findById(d.id)), req.user))
   })
   community.put(route + '/:id', secure, write, async (req, res) => {
     const d = await load(
@@ -88,7 +92,7 @@ for (const [path, Model] of Object.entries({
         { returnDocument: 'after' },
       ),
     )
-    res.json(present(found(d)))
+    res.json(present(found(d), req.user))
   })
   community.delete(route + '/:id', secure, async (req, res) => {
     found(await Model.findOneAndDelete(owned(req)))
@@ -118,6 +122,17 @@ community.delete('/questions/:id/replies/:reply', secure, async (req, res) => {
   )
   if (!d.modifiedCount) fail(404, 'პასუხი მიუწვდომელია.')
   res.sendStatus(204)
+})
+community.put('/questions/:id/replies/:reply/like', secure, write, async (req, res) => {
+  const { liked } = z.object({ liked: z.boolean() }).strict().parse(req.body)
+  const op = liked ? '$addToSet' : '$pull'
+  const question = await Question.findOneAndUpdate(
+    { _id: req.params.id, 'replies._id': req.params.reply },
+    { [op]: { 'replies.$.likes': req.user._id } },
+    { returnDocument: 'after', projection: { replies: 1 } },
+  )
+  if (!question) fail(404, 'პასუხი მიუწვდომელია.')
+  res.json({ liked, likes: question.replies.id(req.params.reply).likes.length })
 })
 community.put('/questions/:id/like', secure, async (req, res) => {
   const id = req.user._id

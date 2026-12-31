@@ -2,6 +2,7 @@
 import data from '../src/guide.json' with { type: 'json' }
 import newman from 'newman'
 import { checkAiUsage } from './aiUsage.js'
+import { checkReplyLikes } from './replyLikes.js'
 import { MongoMemoryServer } from 'mongodb-memory-server-core'
 import { randomBytes } from 'node:crypto'
 import mongoose from 'mongoose'
@@ -132,7 +133,8 @@ try {
     }),
   })
   assert.equal(question.status, 201)
-  const path = (await question.json()).photo
+  const { id, photo: path } = await question.json()
+  await checkReplyLikes(base, id, headers)
   assert.equal(
     (await fetch(base + path.slice(4))).headers.get('content-type'),
     'image/webp',

@@ -37,6 +37,7 @@ export const Question = model(
         {
           owner: ref,
           text: String,
+          likes: [{ type: Schema.Types.ObjectId, ref: 'User' }],
           createdAt: { type: Date, default: Date.now },
         },
       ],
@@ -62,7 +63,7 @@ export function account(u) {
     vine: u.vine?.name ? u.vine : null,
   }
 }
-export function present(d) {
+export function present(d, viewer) {
   const common = {
     id: d.id,
     owner: d.owner.id,
@@ -86,11 +87,16 @@ export function present(d) {
     : {
         ...common,
         likes: d.likes.length,
-        replies: d.replies.map((r) => ({
-          id: r.id,
-          user: r.owner.name,
-          owner: r.owner.id,
-          text: r.text,
-        })),
+        // Stable sort keeps the original posting order for tied replies.
+        replies: d.replies
+          .map((r) => ({
+            id: r.id,
+            user: r.owner.name,
+            owner: r.owner.id,
+            text: r.text,
+            likes: r.likes.length,
+            liked: !!viewer && r.likes.includes(viewer._id),
+          }))
+          .sort((a, b) => b.likes - a.likes),
       }
 }
